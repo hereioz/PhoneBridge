@@ -83,8 +83,11 @@ public sealed class WebcamService
 
 	/// <summary>
 	/// Copies the DLL to Program Files and registers it, in one elevated PowerShell run (one UAC prompt).
-	/// Windows' camera service is stopped first, since it may have the old DLL open; it restarts by itself
-	/// the next time an app opens a camera.
+	///
+	/// Updating: the old DLL may still be loaded (by PhoneBridge itself, since COM keeps it loaded after
+	/// the camera stops, or by the camera service while an app uses the camera), and Windows refuses to
+	/// overwrite a file in use. It does allow renaming one, so the old file is renamed out of the way
+	/// first and the new one copied in. Leftover renamed copies are deleted on later runs once free.
 	/// </summary>
 	public async Task<bool> InstallAsync()
 	{
@@ -94,12 +97,18 @@ public sealed class WebcamService
 			$ErrorActionPreference = 'Stop'
 			Stop-Service FrameServer, FrameServerMonitor -Force -ErrorAction SilentlyContinue
 			New-Item -ItemType Directory -Force '{{InstallDir}}' | Out-Null
+			Get-ChildItem '{{InstallDir}}' -Filter 'PhoneBridgeCam.old-*.dll' | Remove-Item -Force -ErrorAction SilentlyContinue
+			if (Test-Path '{{InstalledDll}}') {
+				Rename-Item '{{InstalledDll}}' -NewName ('PhoneBridgeCam.old-' + [guid]::NewGuid().ToString('N') + '.dll')
+			}
 			Copy-Item -Force '{{BundledDll}}' '{{InstalledDll}}'
 			$p = Start-Process regsvr32.exe -ArgumentList '/s', '"{{InstalledDll}}"' -Wait -PassThru
 			exit $p.ExitCode
 			""";
 		bool ok = await RunElevatedAsync(script);
-		if (ok) Start();
+		var error = LastError;
+		if (IsInstalled) Start(); // the new version, or the old one again if the update failed
+		LastError = error ?? LastError;
 		return ok;
 	}
 

@@ -2,6 +2,7 @@
 bin/
 obj/
 Native/**/out/
+Installer/out/
 
 # Editor / tool state
 .vs/

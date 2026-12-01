@@ -12,24 +12,31 @@ AirPlay, which every iPhone already has.
   or paste the PC's clipboard on the iPhone (great with Back Tap).
 - Installable as a Home Screen web app, lives in the tray, Windows 11 look with light/dark mode.
 
-## Requirements
+## Install
 
-- Windows 11 (the webcam uses the Windows 11 virtual camera API)
-- .NET 9 SDK
-- Visual Studio 2022 C++ Build Tools (only to build the webcam component)
-- iPhone and PC on the same network
+Download **PhoneBridge-Setup.exe** from [Releases](https://github.com/hereioz/PhoneBridge/releases/latest) and run it. You'll see one admin prompt, and it installs:
+
+- PhoneBridge (no .NET install needed)
+- the PhoneBridge Camera webcam (Windows 11)
+- [uxplay-windows](https://github.com/leapbtw/uxplay-windows) for screen mirroring, downloaded from its official release and checked by SHA-256
+- a firewall rule so the iPhone can connect on private (home) networks, and optionally a start-with-Windows entry that keeps it in the tray
+
+Open PhoneBridge, scan the QR code with the iPhone camera, and follow the page. The iPhone and PC must be on the same network.
+Windows SmartScreen may warn about an unknown publisher because the installer isn't code-signed. Choose **More info › Run anyway**.
 
 ## Build
+
+Needs the .NET 9 SDK, Visual Studio 2022 C++ Build Tools (for the webcam) and [Inno Setup 6](https://jrsoftware.org/isinfo.php) (for the installer).
 
 ```powershell
 # 1. The webcam component (native C++)
 Native\PhoneBridgeCam\build.cmd
 
-# 2. The app
-dotnet publish -c Release -o "$env:LOCALAPPDATA\Programs\PhoneBridge"
+# 2. The installer (publishes the app, then builds Installer\out\PhoneBridge-Setup-<version>.exe)
+Installer\build.ps1 -Version 1.0.1
 ```
 
-Run `PhoneBridge.exe`, scan the QR code with the iPhone camera, and follow the page.
+`PhoneBridge.exe --background` starts it in the tray; `PhoneBridge.exe --quit` closes a running copy.
 
 ## How it works
 
@@ -44,6 +51,7 @@ Run `PhoneBridge.exe`, scan the QR code with the iPhone camera, and follow the p
 | `Services/WebcamService.cs` | Installs and starts the virtual webcam |
 | `Native/PhoneBridgeCam` | C++ Media Foundation source loaded by Windows' camera service (Frame Server) |
 | `Web/phone.html`, `Web/camera.html` | The iPhone pages (embedded into the .exe) |
+| `Installer/PhoneBridge.iss` | Inno Setup installer: app, webcam, uxplay-windows download, firewall rule |
 
 ## Security
 

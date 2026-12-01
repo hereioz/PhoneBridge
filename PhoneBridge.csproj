@@ -11,6 +11,8 @@
     <ApplicationIcon>Assets\PhoneBridge.ico</ApplicationIcon>
     <!-- WPF0001: the Fluent (Windows 11) theme API is marked experimental in .NET 9. -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- The installer's build output lives under Installer\out; keep it out of the app's own items. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Installer\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

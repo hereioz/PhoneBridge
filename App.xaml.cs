@@ -35,8 +35,9 @@ public partial class App : Application
 			// The first copy is probably hidden in the tray. Instead of an error, ask it to show itself:
 			// a named event is a flag both processes can see, and setting it wakes the first copy.
 			// "PhoneBridge.exe --quit" asks the running copy to quit instead (for scripts and uninstallers).
+			// "--background" (start with Windows) leaves an already running copy alone.
 			var name = e.Args.Contains("--quit") ? QuitSignalName : ShowSignalName;
-			if (EventWaitHandle.TryOpenExisting(name, out var signal))
+			if (!e.Args.Contains("--background") && EventWaitHandle.TryOpenExisting(name, out var signal))
 				using (signal) signal.Set();
 			Shutdown();
 			return;
@@ -83,7 +84,8 @@ public partial class App : Application
 		ThreadPool.RegisterWaitForSingleObject(_quitSignal, (_, _) => Dispatcher.InvokeAsync(Quit),
 			null, Timeout.Infinite, executeOnlyOnce: true);
 
-		window.Show();
+		// Started with Windows ("--background"): stay in the tray until the user opens it.
+		if (!e.Args.Contains("--background")) window.Show();
 
 		// Make "PhoneBridge Camera" appear in apps (if installed). Off the UI thread: Windows may take
 		// a moment to set up the camera, and the window shouldn't wait for it.

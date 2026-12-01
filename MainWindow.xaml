@@ -199,6 +199,8 @@
                                                             MouseLeftButtonDown="OnRowClick" Tag="{Binding}" Cursor="Hand">
                                                         <DockPanel>
                                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                                <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Copy picture (paste it with Ctrl+V)" Tag="{Binding}"
+                                                                        Click="OnCopyImage" Visibility="{Binding CopyVisibility}" />
                                                                 <Button Style="{StaticResource IconButton}" Content="&#xE8E5;" ToolTip="Open" Tag="{Binding}" Click="OnOpenFile" />
                                                                 <Button Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="Show in folder" Tag="{Binding}" Click="OnShowInFolder" />
                                                                 <Button Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Move to Recycle Bin" Tag="{Binding}" Click="OnDeleteReceived" />

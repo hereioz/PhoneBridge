@@ -16,7 +16,11 @@ namespace PhoneBridge;
 
 // What the list rows bind to. Plain records: the lists are rebuilt on every change,
 // so nothing needs INotifyPropertyChanged.
-public sealed record FileRow(string Name, string Meta, string Glyph, string FullPath);
+public sealed record FileRow(string Name, string Meta, string Glyph, string FullPath)
+{
+	/// <summary>Only pictures get a Copy button (it copies the picture itself, not the file).</summary>
+	public Visibility CopyVisibility => MainWindow.IsImage(Name) ? Visibility.Visible : Visibility.Collapsed;
+}
 public sealed record TextRow(string Text, string Meta, string Glyph);
 
 public partial class MainWindow : Window
@@ -409,6 +413,86 @@ public partial class MainWindow : Window
 	}
 
 	void OnClearTexts(object sender, RoutedEventArgs e) => _state.ClearTexts();
+
+	public static bool IsImage(string name) => Path.GetExtension(name).ToLowerInvariant()
+		is ".jpg" or ".jpeg" or ".png" or ".heic" or ".heif" or ".gif" or ".webp" or ".bmp" or ".tif" or ".tiff";
+
+	/// <summary>
+	/// Puts a received picture on the PC clipboard, so Ctrl+V pastes it into chat apps, Word, Paint...
+	/// The clipboard gets the picture in two forms, and each app takes the one it understands:
+	///   - the pixels ("Bitmap", plus "PNG" so apps that support it keep transparency)
+	///   - the file itself, so pasting in File Explorer or a chat app's upload copies the original.
+	///     Not for HEIC: most apps can't show it, and they'd pick the unreadable file over the pixels.
+	/// </summary>
+	async void OnCopyImage(object sender, RoutedEventArgs e)
+	{
+		var button = (Button)sender;
+		var row = RowOf(sender);
+		button.IsEnabled = false;
+		try
+		{
+			// Decoding a 12-48 MP photo takes a moment: do it off the UI thread. Freeze() makes the
+			// result read-only, which is what lets another thread hand it back to the UI thread.
+			var (image, png) = await Task.Run(() =>
+			{
+				var frame = BitmapDecoder.Create(new Uri(row.FullPath), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+				// Photos often store "rotate 90°" in EXIF instead of rotated pixels; apply it so the paste is upright.
+				BitmapSource upright = Rotated(frame);
+				upright.Freeze();
+				var encoder = new PngBitmapEncoder();
+				encoder.Frames.Add(BitmapFrame.Create(upright));
+				var ms = new MemoryStream();
+				encoder.Save(ms);
+				return (upright, ms);
+			});
+
+			var data = new DataObject();
+			data.SetImage(image);
+			data.SetData("PNG", png);
+			var ext = Path.GetExtension(row.Name).ToLowerInvariant();
+			if (ext is not (".heic" or ".heif"))
+				data.SetFileDropList(new System.Collections.Specialized.StringCollection { row.FullPath });
+
+			for (int i = 0; ; i++) // another app may be holding the clipboard for a moment
+			{
+				try { Clipboard.SetDataObject(data, copy: true); break; }
+				catch (COMException) when (i < 10) { await Task.Delay(30); }
+			}
+			ShowToast("Picture copied · paste it with Ctrl+V");
+		}
+		catch (Exception ex) when (ex is NotSupportedException or FileFormatException or COMException or IOException)
+		{
+			ShowToast(Path.GetExtension(row.Name).ToLowerInvariant() is ".heic" or ".heif"
+				? "Windows can't read HEIC photos yet: install “HEIF Image Extensions” from the Microsoft Store"
+				: "Couldn't copy this picture");
+		}
+		finally
+		{
+			button.IsEnabled = true;
+		}
+	}
+
+	/// <summary>Applies the EXIF orientation (tag 274) of a photo; returns it unchanged if there's none.</summary>
+	static BitmapSource Rotated(BitmapFrame frame)
+	{
+		ushort orientation = 1;
+		try
+		{
+			if (frame.Metadata is BitmapMetadata meta && meta.GetQuery("System.Photo.Orientation") is ushort o) orientation = o;
+		}
+		catch (NotSupportedException) { } // formats without metadata (BMP, some PNGs)
+		var (angle, flip) = orientation switch
+		{
+			2 => (0, true), 3 => (180, false), 4 => (180, true),
+			5 => (90, true), 6 => (90, false), 7 => (270, true), 8 => (270, false),
+			_ => (0, false),
+		};
+		if (angle == 0 && !flip) return frame;
+		var t = new TransformGroup();
+		if (flip) t.Children.Add(new ScaleTransform(-1, 1));
+		t.Children.Add(new RotateTransform(angle));
+		return new TransformedBitmap(frame, t);
+	}
 
 	/// <summary>
 	/// The clipboard is shared by every app, and Windows lets only one open it at a time.

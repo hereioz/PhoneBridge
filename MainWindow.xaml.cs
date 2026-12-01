@@ -34,6 +34,10 @@ public partial class MainWindow : Window
 	readonly DispatcherTimer _timer;
 	readonly DispatcherTimer _syncTimer;
 	int _syncBatch;
+	readonly DispatcherTimer _autoCopyTimer;
+	string? _autoCopyPath;  // newest picture waiting to be copied
+	bool _autoCopyNotify;   // announce it (Send button) or leave it to the sync notice
+	bool _batchCopied;      // the sync notice should mention the clipboard
 	bool _refreshQueued;
 	bool _loadingSettings;
 
@@ -52,6 +56,7 @@ public partial class MainWindow : Window
 		_loadingSettings = true; // so setting IsChecked below doesn't trigger a save
 		MirrorAutoStart.IsChecked = settings.StartMirrorOnLaunch;
 		AutoCopy.IsChecked = settings.AutoCopyFromPhone;
+		AutoCopyPhotos.IsChecked = settings.AutoCopyPhotos;
 		FillQualityBox();
 		_loadingSettings = false;
 
@@ -73,13 +78,39 @@ public partial class MainWindow : Window
 		_syncTimer.Tick += (_, _) =>
 		{
 			_syncTimer.Stop();
-			var msg = _syncBatch == 1 ? "1 new photo synced from iPhone" : $"{_syncBatch} new photos synced from iPhone";
+			var msg = _syncBatch == 1 ? "1 new photo from iPhone" : $"{_syncBatch} new photos from iPhone";
+			if (_batchCopied) msg += _syncBatch == 1 ? ", copied to the clipboard" : " (the newest is on the clipboard)";
 			_syncBatch = 0;
+			_batchCopied = false;
 			if (IsVisible) ShowToast(msg);
 			else Tray?.Notify("iPhone sync", msg + ". They're in PhoneBridge › Received.");
 		};
+		// Auto-copy waits for pictures to stop arriving (1 s, under the 3 s sync notice), then copies the
+		// newest once, instead of decoding every photo of a batch only to replace it on the clipboard.
+		_autoCopyTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+		_autoCopyTimer.Tick += async (_, _) =>
+		{
+			_autoCopyTimer.Stop();
+			if (_autoCopyPath is not { } path) return;
+			_autoCopyPath = null;
+			bool notify = _autoCopyNotify;
+			bool ok = await CopyImageAsync(path) is null;
+			if (!notify) { _batchCopied = ok; return; } // the sync notice reports it
+			var name = Path.GetFileName(path);
+			var msg = ok ? $"{name} from iPhone is on the clipboard · press Ctrl+V to paste" : $"{name} was saved to PhoneBridge › Received.";
+			if (IsVisible) ShowToast(ok ? "Picture from iPhone copied · press Ctrl+V to paste" : $"Received {name}");
+			else Tray?.Notify("Received from iPhone", msg);
+		};
 		_state.FileFromPhone += (name, viaSync) => Dispatcher.InvokeAsync(() =>
 		{
+			bool copyIt = _settings.AutoCopyPhotos && IsImage(name);
+			if (copyIt)
+			{
+				_autoCopyPath = Path.Combine(_state.ReceivedDir, name);
+				_autoCopyNotify = !viaSync;
+				_autoCopyTimer.Stop();
+				_autoCopyTimer.Start();
+			}
 			if (viaSync)
 			{
 				// Sync can bring 50 photos in a row: count them and announce once when they stop
@@ -89,7 +120,8 @@ public partial class MainWindow : Window
 				_syncTimer.Start();
 			}
 			// In the window you see the file appear in the list; in the tray you'd miss it, so notify.
-			else if (!IsVisible) Tray?.Notify("Received from iPhone", $"{name} was saved to PhoneBridge › Received.");
+			// (Pictures being auto-copied are announced once they're on the clipboard.)
+			else if (!copyIt && !IsVisible) Tray?.Notify("Received from iPhone", $"{name} was saved to PhoneBridge › Received.");
 		});
 
 		// One timer keeps the mirroring status and the "2 min ago" labels current.
@@ -427,17 +459,30 @@ public partial class MainWindow : Window
 	async void OnCopyImage(object sender, RoutedEventArgs e)
 	{
 		var button = (Button)sender;
-		var row = RowOf(sender);
 		button.IsEnabled = false;
+		var error = await CopyImageAsync(RowOf(sender).FullPath);
+		button.IsEnabled = true;
+		ShowToast(error ?? "Picture copied · paste it with Ctrl+V");
+	}
+
+	/// <summary>Copies a picture file to the clipboard (see <see cref="OnCopyImage"/>). Returns null, or why it failed.</summary>
+	async Task<string?> CopyImageAsync(string fullPath)
+	{
 		try
 		{
 			// Decoding a 12-48 MP photo takes a moment: do it off the UI thread. Freeze() makes the
 			// result read-only, which is what lets another thread hand it back to the UI thread.
 			var (image, png) = await Task.Run(() =>
 			{
-				var frame = BitmapDecoder.Create(new Uri(row.FullPath), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+				var frame = BitmapDecoder.Create(new Uri(fullPath), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
 				// Photos often store "rotate 90°" in EXIF instead of rotated pixels; apply it so the paste is upright.
-				BitmapSource upright = Rotated(frame);
+				// Then copy the pixels into a plain 32-bit bitmap. Handing WPF the decoder's frame directly
+				// left the clipboard's "Bitmap" format empty (apps that paste that format got nothing).
+				var bgra = new FormatConvertedBitmap(Rotated(frame), PixelFormats.Bgra32, null, 0);
+				int stride = bgra.PixelWidth * 4;
+				var pixels = new byte[stride * bgra.PixelHeight];
+				bgra.CopyPixels(pixels, stride, 0);
+				var upright = BitmapSource.Create(bgra.PixelWidth, bgra.PixelHeight, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
 				upright.Freeze();
 				var encoder = new PngBitmapEncoder();
 				encoder.Frames.Add(BitmapFrame.Create(upright));
@@ -449,26 +494,23 @@ public partial class MainWindow : Window
 			var data = new DataObject();
 			data.SetImage(image);
 			data.SetData("PNG", png);
-			var ext = Path.GetExtension(row.Name).ToLowerInvariant();
+			var ext = Path.GetExtension(fullPath).ToLowerInvariant();
 			if (ext is not (".heic" or ".heif"))
-				data.SetFileDropList(new System.Collections.Specialized.StringCollection { row.FullPath });
+				data.SetFileDropList(new System.Collections.Specialized.StringCollection { fullPath });
 
 			for (int i = 0; ; i++) // another app may be holding the clipboard for a moment
 			{
 				try { Clipboard.SetDataObject(data, copy: true); break; }
 				catch (COMException) when (i < 10) { await Task.Delay(30); }
 			}
-			ShowToast("Picture copied · paste it with Ctrl+V");
+			return null;
 		}
-		catch (Exception ex) when (ex is NotSupportedException or FileFormatException or COMException or IOException)
+		catch (Exception ex) when (ex is NotSupportedException or FileFormatException or COMException or IOException
+			or UnauthorizedAccessException or ArgumentException)
 		{
-			ShowToast(Path.GetExtension(row.Name).ToLowerInvariant() is ".heic" or ".heif"
+			return Path.GetExtension(fullPath).ToLowerInvariant() is ".heic" or ".heif"
 				? "Windows can't read HEIC photos yet: install “HEIF Image Extensions” from the Microsoft Store"
-				: "Couldn't copy this picture");
-		}
-		finally
-		{
-			button.IsEnabled = true;
+				: "Couldn't copy this picture";
 		}
 	}
 
@@ -611,6 +653,7 @@ public partial class MainWindow : Window
 		if (_loadingSettings || _settings is null) return;
 		_settings.StartMirrorOnLaunch = MirrorAutoStart.IsChecked == true;
 		_settings.AutoCopyFromPhone = AutoCopy.IsChecked == true;
+		_settings.AutoCopyPhotos = AutoCopyPhotos.IsChecked == true;
 		_settings.Save();
 	}
 

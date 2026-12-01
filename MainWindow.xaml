@@ -188,6 +188,9 @@
                                     <StackPanel>
                                         <TextBlock Style="{StaticResource CardTitle}" Text="Received from iPhone" />
                                         <TextBlock x:Name="ReceivedCount" Style="{StaticResource Caption}" />
+                                        <CheckBox x:Name="AutoCopyPhotos" Margin="0,6,0,0" Content="Copy new pictures to the clipboard"
+                                                  ToolTip="Pictures from the iPhone go on this PC's clipboard as they arrive, ready for Ctrl+V."
+                                                  Checked="OnSettingChanged" Unchecked="OnSettingChanged" />
                                     </StackPanel>
                                 </DockPanel>
                                 <Grid>

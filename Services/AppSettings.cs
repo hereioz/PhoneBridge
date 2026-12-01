@@ -11,6 +11,8 @@ public sealed class AppSettings
 
 	public bool StartMirrorOnLaunch { get; set; } = true;
 	public bool AutoCopyFromPhone { get; set; } = true;
+	/// <summary>Put each picture that arrives from the iPhone on the PC clipboard (the newest wins).</summary>
+	public bool AutoCopyPhotos { get; set; } = true;
 	public MirrorQuality MirrorQuality { get; set; } = MirrorQuality.Auto;
 	/// <summary>Whether we've already explained that closing the window keeps PhoneBridge in the tray.</summary>
 	public bool TrayHintShown { get; set; }

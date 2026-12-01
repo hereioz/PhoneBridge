@@ -182,6 +182,28 @@
         <a class="btn big tint" style="margin-top:12px" href="shortcuts://create-shortcut">Open Shortcuts</a>
       </div>
 
+      <!-- Share menu: any photo or video, from any album. Field "share" tells the PC to always save it. -->
+      <h3>Send to PC · from the Photos share menu</h3>
+      <p style="margin:0 0 6px">Pick any photos or videos in Photos, tap <b>Share</b>, and choose <b>Send to PC</b>.</p>
+      <div id="shareEasy" hidden>
+        <ol>
+          <li>Tap <b>Copy</b> next to your setup link.</li>
+          <li>Tap <b>Add Send to PC</b>, paste the link when asked, and tap <b>Add Shortcut</b>.</li>
+        </ol>
+        <a class="btn big" id="shareAdd" style="margin-top:12px" href="#">Add Send to PC</a>
+      </div>
+      <div id="shareManual">
+        <ol>
+          <li>Tap <b>Copy</b> next to your setup link, then <b>Open Shortcuts</b> below. Name the new shortcut <b>Send to PC</b>.</li>
+          <li>Tap <b>ⓘ</b> at the bottom and turn on <b>Show in Share Sheet</b>. Back in the shortcut, tap <b>Any</b> in the first line and keep only <b>Images</b> and <b>Media</b>.</li>
+          <li>Add <b>Repeat with Each</b> (it repeats with <b>Shortcut Input</b>).</li>
+          <li>Inside the repeat, add <b>Get Contents of URL</b> and paste your setup link. Set <b>Method</b> to <b>POST</b> and <b>Request Body</b> to <b>Form</b>.</li>
+          <li>Add a field, choose <b>File</b>, name it <b>share</b>, and set its value to <b>Repeat Item</b>.</li>
+          <li>After <b>End Repeat</b>, add <b>Show Notification</b> saying “Sent to PC ✓”.</li>
+        </ol>
+        <a class="btn big tint" style="margin-top:12px" href="shortcuts://create-shortcut">Open Shortcuts</a>
+      </div>
+
       <!-- Clipboard: two tiny shortcuts that reuse the same setup link (GET = from PC, POST = to PC). -->
       <h3>Clipboard · copy on one, paste on the other</h3>
       <p style="margin:0 0 6px"><b>Copy to PC</b> sends what you copied on the iPhone; press Ctrl+V on the PC.
@@ -219,8 +241,8 @@
         <li><b>Triple Tap</b> → choose <b>Paste from PC</b>.</li>
       </ol>
 
-      <p class="tip">The PC needs PhoneBridge running (in the tray is fine). Photos already on the PC are skipped,
-        so nothing is copied twice. Each photo sync run sends your newest photo; to send more, raise the Limit in Find Photos.
+      <p class="tip">The PC needs PhoneBridge running (in the tray is fine). Send Pic To Pc skips photos already on the PC,
+        so nothing is copied twice; Send to PC always sends what you picked. Each photo sync run sends your newest photo; to send more, raise the Limit in Find Photos.
         Any paired phone can read the PC clipboard with Paste from PC.
         Pressing “New code” on the PC disconnects every shortcut: copy the new setup link into them.</p>
     </div>
@@ -415,6 +437,12 @@ if (clipTo.startsWith("https://") && clipFrom.startsWith("https://")) {
   $("clipManual").hidden = true;
   $("clipToAdd").href = clipTo;
   $("clipFromAdd").href = clipFrom;
+}
+const shareLink = "__SHARE_LINK__";
+if (shareLink.startsWith("https://")) {
+  $("shareEasy").hidden = false;
+  $("shareManual").hidden = true;
+  $("shareAdd").href = shareLink;
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-copyval]");

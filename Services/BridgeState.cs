@@ -67,17 +67,20 @@ public sealed class BridgeState
 	}
 
 	/// <summary>
-	/// True if this photo was synced before, or a file with the same name and size is already
-	/// in Received (for example sent earlier with the Send button).
+	/// True if this photo is still in Received: same name (or a "name (2).jpg" copy of it) and same size.
+	/// Shortcuts send a photo under the same name every time, so this stops "Send Pic To Pc" making
+	/// copies when run twice. It deliberately ignores the sync history: a photo the user deleted from
+	/// the PC, then shares again, is wanted again.
 	/// </summary>
-	public bool AlreadySynced(string name, long size)
+	public bool AlreadyReceived(string name, long size)
 	{
-		lock (_lock)
-		{
-			if (Ledger().Contains(SyncKey(name, size))) return true;
-		}
-		var existing = new FileInfo(Path.Combine(ReceivedDir, name));
-		return existing.Exists && existing.Length == size;
+		var stem = Path.GetFileNameWithoutExtension(name);
+		var ext = Path.GetExtension(name);
+		var dir = new DirectoryInfo(ReceivedDir);
+		if (!dir.Exists) return false;
+		return dir.EnumerateFiles(stem + "*" + ext).Any(f => f.Length == size
+			&& (f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+				|| System.Text.RegularExpressions.Regex.IsMatch(f.Name[stem.Length..^ext.Length], @"^ \(\d+\)$")));
 	}
 
 	public void MarkSynced(string name, long size)

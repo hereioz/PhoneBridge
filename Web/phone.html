@@ -182,23 +182,23 @@
         <a class="btn big tint" style="margin-top:12px" href="shortcuts://create-shortcut">Open Shortcuts</a>
       </div>
 
-      <!-- Share menu: any photo or video, from any album. Field "share" tells the PC to always save it. -->
-      <h3>Send to PC · from the Photos share menu</h3>
-      <p style="margin:0 0 6px">Pick any photos or videos in Photos, tap <b>Share</b>, and choose <b>Send to PC</b>.</p>
+      <!-- Share menu: any photo or video, from any album. -->
+      <h3>Any photo · from the Photos share menu</h3>
+      <p style="margin:0 0 6px">Pick any photos or videos in Photos, tap <b>Share</b>, and choose <b>Share Image To Pc</b>.</p>
       <div id="shareEasy" hidden>
         <ol>
           <li>Tap <b>Copy</b> next to your setup link.</li>
-          <li>Tap <b>Add Send to PC</b>, paste the link when asked, and tap <b>Add Shortcut</b>.</li>
+          <li>Tap <b>Add Share Image To Pc</b>, paste the link when asked, and tap <b>Add Shortcut</b>.</li>
+          <li>The first time you use it, allow it to connect to this PC.</li>
         </ol>
-        <a class="btn big" id="shareAdd" style="margin-top:12px" href="#">Add Send to PC</a>
+        <a class="btn big" id="shareAdd" style="margin-top:12px" href="#">Add Share Image To Pc</a>
       </div>
       <div id="shareManual">
         <ol>
-          <li>Tap <b>Copy</b> next to your setup link, then <b>Open Shortcuts</b> below. Name the new shortcut <b>Send to PC</b>.</li>
-          <li>Tap <b>ⓘ</b> at the bottom and turn on <b>Show in Share Sheet</b>. Back in the shortcut, tap <b>Any</b> in the first line and keep only <b>Images</b> and <b>Media</b>.</li>
-          <li>Add <b>Repeat with Each</b> (it repeats with <b>Shortcut Input</b>).</li>
+          <li>Tap <b>Copy</b> next to your setup link, then <b>Open Shortcuts</b> below. Name the new shortcut <b>Share Image To Pc</b>.</li>
+          <li>Add <b>Repeat with Each</b>. Then tap <b>ⓘ</b> at the bottom and turn on <b>Show in Share Sheet</b>; in the new first line, tap <b>Any</b> and keep only <b>Images</b> and <b>Media</b>.</li>
           <li>Inside the repeat, add <b>Get Contents of URL</b> and paste your setup link. Set <b>Method</b> to <b>POST</b> and <b>Request Body</b> to <b>Form</b>.</li>
-          <li>Add a field, choose <b>File</b>, name it <b>share</b>, and set its value to <b>Repeat Item</b>.</li>
+          <li>Add a field, choose <b>File</b>, name it <b>file</b>, and set its value to <b>Repeat Item</b>.</li>
           <li>After <b>End Repeat</b>, add <b>Show Notification</b> saying “Sent to PC ✓”.</li>
         </ol>
         <a class="btn big tint" style="margin-top:12px" href="shortcuts://create-shortcut">Open Shortcuts</a>
@@ -241,8 +241,8 @@
         <li><b>Triple Tap</b> → choose <b>Paste from PC</b>.</li>
       </ol>
 
-      <p class="tip">The PC needs PhoneBridge running (in the tray is fine). Send Pic To Pc skips photos already on the PC,
-        so nothing is copied twice; Send to PC always sends what you picked. Each photo sync run sends your newest photo; to send more, raise the Limit in Find Photos.
+      <p class="tip">The PC needs PhoneBridge running (in the tray is fine). Photos still in the PC's Received folder
+        are skipped, so nothing is copied twice; delete one there and it can be sent again. Each photo sync run sends your newest photo; to send more, raise the Limit in Find Photos.
         Any paired phone can read the PC clipboard with Paste from PC.
         Pressing “New code” on the PC disconnects every shortcut: copy the new setup link into them.</p>
     </div>

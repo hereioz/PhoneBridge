@@ -29,7 +29,7 @@ namespace PhoneBridge.Services;
 ///   GET  /files/{name}        download a file the PC is offering
 ///   GET  /api/sync            returns the PC clipboard as text ("Paste from PC" shortcut)
 ///   POST /api/sync            from iPhone Shortcuts: a form field "text" goes to the PC clipboard;
-///                             file fields are photos ("file" skips ones already sent, "share" always saves)
+///                             file fields are photos (skipped if still in Received; a "share" field always saves)
 ///                             ("Copy to PC"); file fields are synced photos. Multipart form with one or
 ///                             more files; skips ones already synced. Auth: X-PhoneBridge-Key header
 ///
@@ -330,7 +330,7 @@ public sealed class BridgeServer : IAsyncDisposable
 				return Results.BadRequest(new { error = "Send a Form with a File field (photos) or a Text field named text (clipboard)." });
 
 			var saved = new List<string>();
-			int skipped = 0, shared = 0;
+			int skipped = 0;
 			bool gotText = false;
 			var reader = new MultipartReader(boundary, ctx.Request.Body);
 			while (await reader.ReadNextSectionAsync(ctx.RequestAborted) is { } section)
@@ -352,9 +352,8 @@ public sealed class BridgeServer : IAsyncDisposable
 					continue;
 				}
 				var name = BridgeState.SafeName(raw);
-				// "share" fields come from the "Send to PC" share-sheet shortcut: photos the user picked on
-				// purpose, so they're always saved. "file" fields (the automatic newest-photo sync) skip
-				// photos the PC already has, so running that shortcut again doesn't make copies.
+				// A photo still in Received is skipped, so running a shortcut twice doesn't make copies
+				// (one deleted from the PC is saved again). A field named "share" always saves.
 				bool share = HeaderUtilities.RemoveQuotes(cd.Name).Value == "share";
 
 				// Save to a temporary ".part" first: the size (needed to spot duplicates) is only known at the end.
@@ -364,7 +363,7 @@ public sealed class BridgeServer : IAsyncDisposable
 					await using (var fs = File.Create(part))
 						await section.Body.CopyToAsync(fs, ctx.RequestAborted);
 					var size = new FileInfo(part).Length;
-					if (!share && _state.AlreadySynced(name, size))
+					if (!share && _state.AlreadyReceived(name, size))
 					{
 						File.Delete(part);
 						_state.MarkSynced(name, size); // remember it, in case it came from the Send button
@@ -375,7 +374,6 @@ public sealed class BridgeServer : IAsyncDisposable
 					File.Move(part, path);
 					_state.MarkSynced(name, size);
 					saved.Add(Path.GetFileName(path));
-					if (share) shared++;
 					_state.RaiseFileFromPhone(Path.GetFileName(path), viaSync: true);
 				}
 				catch
@@ -387,10 +385,15 @@ public sealed class BridgeServer : IAsyncDisposable
 			// "Copy to PC" shows the reply in its notification, so make it a sentence, not JSON.
 			if (gotText && saved.Count == 0 && skipped == 0)
 				return Results.Text("Copied to the PC clipboard ✓", "text/plain; charset=utf-8");
-			// "Send to PC" shows this reply in its notification too.
-			if (shared > 0)
-				return Results.Text(shared == 1 ? "Sent to the PC ✓" : $"Sent {shared} items to the PC ✓", "text/plain; charset=utf-8");
-			return Results.Ok(new { ok = true, saved, skipped, text = gotText });
+			// A sentence, so a shortcut can show the reply as its notification.
+			var reply = saved.Count switch
+			{
+				0 when skipped > 0 => "Already on the PC ✓",
+				0 => "Nothing to send.",
+				1 => "Sent to the PC ✓",
+				_ => $"Sent {saved.Count} items to the PC ✓",
+			};
+			return Results.Text(reply, "text/plain; charset=utf-8");
 		});
 
 		// "Paste from PC": the shortcut copies whatever this returns onto the iPhone clipboard.
@@ -501,8 +504,8 @@ public sealed class BridgeServer : IAsyncDisposable
 		.Replace("__CLIP_FROM_LINK__", PasteFromPcShortcutLink)
 		.Replace("__SHARE_LINK__", SendToPcShortcutLink);
 
-	/// <summary>Shared "Send to PC" Shortcut (Photos share menu → PC). Empty = not published yet.</summary>
-	public const string SendToPcShortcutLink = "";
+	/// <summary>Shared "Share Image To Pc" Shortcut (Photos share menu → PC). Empty = not published yet.</summary>
+	public const string SendToPcShortcutLink = "https://www.icloud.com/shortcuts/75292c7ce7b544a693e887df8854b8f9";
 
 	/// <summary>
 	/// iCloud link to the shared, generic "PhoneBridge Sync" Shortcut. It holds no address or key:

@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="PhoneBridge">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<!-- __TOKEN__ is filled in by the PC before the page is sent (see BridgeServer.RenderPage). -->
+<link rel="manifest" href="/manifest.webmanifest?k=__TOKEN__">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<title>PhoneBridge</title>
+<style>
+  /* Colors follow iOS system colors so the page feels native in light and dark mode. */
+  :root {
+    --bg: #f2f2f7; --card: #fff; --ink: #000; --mute: #6c6c70; --line: rgba(60,60,67,.18);
+    --accent: #0066d6; --accent-bg: #0066d6; --green: #34c759; --red: #ff3b30; --fill: rgba(118,118,128,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --card: #1c1c1e; --ink: #fff; --mute: #8d8d93; --line: rgba(84,84,88,.6);
+            --accent: #4da3ff; --accent-bg: #0066d6; --green: #30d158; --red: #ff453a; --fill: rgba(118,118,128,.24); }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* Without this, "display: inline-flex" on buttons beats the hidden attribute and hidden buttons still show. */
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    padding: max(20px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+  }
+  main { max-width: 560px; margin: 0 auto; }
+  header { display: flex; align-items: center; justify-content: space-between; margin: 8px 4px 18px; }
+  h1 { font-size: 34px; font-weight: 700; letter-spacing: -.02em; margin: 0; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--mute);
+          background: var(--fill); padding: 6px 10px; border-radius: 99px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .dot.off { background: var(--red); }
+
+  h2 { font-size: 13px; font-weight: 400; text-transform: uppercase; color: var(--mute); margin: 26px 16px 7px; letter-spacing: .02em; }
+  .card { background: var(--card); border-radius: 12px; overflow: hidden; }
+  .pad { padding: 16px; }
+  .note { font-size: 13px; color: var(--mute); margin: 7px 16px 0; }
+
+  button, .btn {
+    font: inherit; font-weight: 600; border: 0; border-radius: 12px; padding: 14px 18px;
+    background: var(--accent-bg); color: #fff; cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  button:active, .btn:active { opacity: .6; }
+  .big { width: 100%; font-size: 17px; padding: 16px; }
+  .small { padding: 7px 14px; font-size: 15px; border-radius: 99px; }
+  .tint { background: var(--fill); color: var(--accent); }
+  button:disabled { opacity: .4; }
+
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 56px; position: relative; }
+  .row + .row::before { content: ""; position: absolute; top: 0; left: 60px; right: 0; border-top: .5px solid var(--line); }
+  .icon { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; flex: none;
+          background: var(--accent-bg); color: #fff; }
+  .icon svg { width: 18px; height: 18px; }
+  .icon.green { background: var(--green); }
+  .icon.gray { background: #8e8e93; }
+  .grow { flex: 1; min-width: 0; }
+  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { font-size: 13px; color: var(--mute); }
+  .clip { white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .empty { color: var(--mute); padding: 16px; font-size: 15px; }
+
+  textarea {
+    width: 100%; min-height: 96px; border: 0; outline: 0; resize: none; display: block;
+    font: inherit; background: transparent; color: var(--ink); padding: 14px 16px;
+  }
+  .compose { border-top: .5px solid var(--line); padding: 10px 12px; display: flex; justify-content: flex-end; }
+
+  ol { margin: 0; padding: 4px 16px 14px 36px; color: var(--ink); font-size: 15px; }
+  ol li { padding: 3px 0; }
+
+  .prog { height: 4px; background: var(--fill); border-radius: 4px; overflow: hidden; margin-top: 12px; display: none; }
+  .prog i { display: block; height: 100%; width: 0; background: var(--accent-bg); transition: width .15s; }
+
+  #toast { position: fixed; left: 50%; bottom: max(28px, env(safe-area-inset-bottom)); transform: translate(-50%, 20px);
+           background: rgba(30,30,32,.92); color: #fff; font-size: 15px; font-weight: 600; padding: 11px 18px;
+           border-radius: 99px; opacity: 0; transition: .25s; pointer-events: none; backdrop-filter: blur(10px); }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  /* Automatic sync (collapsible) */
+  details.card > summary { list-style: none; cursor: pointer; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary .chev { color: var(--mute); transition: transform .2s; font-size: 20px; }
+  details[open].card > summary .chev { transform: rotate(90deg); }
+  .sync-body { padding: 0 16px 16px; font-size: 15px; }
+  .sync-body h3 { font-size: 13px; font-weight: 600; text-transform: uppercase; color: var(--mute); margin: 18px 0 6px; letter-spacing: .02em; }
+  .sync-body ol { margin: 0; padding: 0 0 0 20px; }
+  .sync-body ol li { padding: 4px 0; }
+  .field { display: flex; align-items: center; gap: 8px; background: var(--fill); border-radius: 10px; padding: 8px 8px 8px 12px; margin: 6px 0; }
+  .field .lbl { font-size: 12px; color: var(--mute); }
+  .field code { display: block; font: 14px ui-monospace, Menlo, monospace; word-break: break-all; }
+  .tip { font-size: 13px; color: var(--mute); margin-top: 12px; }
+
+  /* Install card */
+  .install { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+  .install img { width: 48px; height: 48px; border-radius: 11px; flex: none; }
+  .install .x { background: none; color: var(--mute); padding: 6px; font-size: 22px; font-weight: 400; line-height: 1; }
+  .steps { margin: 0 0 14px; padding: 14px 16px 14px 36px; background: var(--card); border-radius: 12px; font-size: 15px; }
+  .steps li { padding: 3px 0; }
+  .share { display: inline-block; width: 16px; height: 16px; vertical-align: -2px; color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PhoneBridge</h1>
+    <span class="pill"><span class="dot" id="dot"></span><span id="conn">Connected</span></span>
+  </header>
+
+  <!-- Only in Safari: the installed app doesn't need it. -->
+  <div class="card pad install" id="installCard" hidden>
+    <img src="/icon-180.png" alt="">
+    <div class="grow"><div class="title">Get the app</div><div class="sub">Add PhoneBridge to your Home Screen.</div></div>
+    <button class="small" id="installBtn">Install</button>
+    <button class="x" id="installHide" aria-label="Hide">×</button>
+  </div>
+  <!-- Shown on /install: the address now holds the pairing code, so the saved icon can pair itself. -->
+  <ol class="steps" id="installSteps" hidden>
+    <li>Tap the Share button <svg class="share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></svg> in Safari. On newer iPhones it's inside the <b>•••</b> menu.</li>
+    <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+    <li>Tap <b>Add</b>. PhoneBridge is now an app on your Home Screen.</li>
+  </ol>
+
+  <div class="card pad">
+    <input type="file" id="pick" multiple hidden>
+    <button class="big" id="sendBtn">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>
+      Send photos &amp; files to PC
+    </button>
+    <div class="prog" id="prog"><i></i></div>
+  </div>
+  <p class="note" id="progNote">Pick from Photos or Files. They're saved on the PC in PhoneBridge › Received.</p>
+
+  <!-- Optional: nothing here is needed for the Send button above. -->
+  <h2>Shortcuts</h2>
+  <details class="card" id="syncCard">
+    <summary class="row">
+      <div class="icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2"/><path d="M21 4v5h-5M3 20v-5h5"/></svg></div>
+      <div class="grow"><div class="title">Optional · photos &amp; clipboard</div><div class="sub" id="syncStatus">Not set up</div></div>
+      <span class="chev">›</span>
+    </summary>
+    <div class="sync-body">
+      <p style="margin:0">The Shortcuts app on your iPhone can send photos to this PC by itself, and copy text
+        between the two without opening this page. You can still use the buttons above any time.</p>
+
+      <!-- One value holds this PC's address and key, so the Shortcut needs a single paste. -->
+      <h3>Your setup link</h3>
+      <div class="field"><div class="grow"><code id="syncUrl"></code></div><button class="small tint" data-copyval="syncUrl">Copy</button></div>
+
+      <!-- Shown when the shared Shortcut link is published (__SHORTCUT_LINK__ filled in by the PC). -->
+      <div id="syncEasy" hidden>
+        <h3>Photo sync · add the shortcut</h3>
+        <ol>
+          <li>Tap <b>Copy</b> above.</li>
+          <li>Tap <b>Add Send Pic To Pc</b> below. Shortcuts opens and asks for the setup link: paste it.</li>
+          <li>Tap <b>Add Shortcut</b>.</li>
+          <li>Run <b>Send Pic To Pc</b> once and allow access to Photos and to this PC.</li>
+        </ol>
+        <a class="btn big" id="syncAdd" style="margin-top:12px" href="#">Add Send Pic To Pc</a>
+      </div>
+
+      <!-- Fallback until then: build it by hand. -->
+      <div id="syncManual">
+        <h3>Photo sync · make the shortcut</h3>
+        <ol>
+          <li>Tap <b>Copy</b> above, then <b>Open Shortcuts</b> below. Name the new shortcut <b>Send Pic To Pc</b>.</li>
+          <li>Add <b>Find Photos</b>. Set <b>Sort by</b> to <b>Date Created</b>, <b>Order</b> to <b>Latest First</b>, and turn on <b>Limit</b> with <b>1</b> photo, so it sends just your newest photo.</li>
+          <li>Add <b>Repeat with Each</b>.</li>
+          <li>Inside the repeat, add <b>Get Contents of URL</b> and paste your setup link as the URL.</li>
+          <li>Tap the arrow to show more. Set <b>Method</b> to <b>POST</b> and <b>Request Body</b> to <b>Form</b>.</li>
+          <li>Add a field, choose <b>File</b>, name it <b>file</b>, and set its value to <b>Repeat Item</b>.</li>
+          <li>Tap <b>Done</b>, then run it once with <b>▶</b> and allow access to Photos.</li>
+        </ol>
+        <a class="btn big tint" style="margin-top:12px" href="shortcuts://create-shortcut">Open Shortcuts</a>
+      </div>
+
+      <!-- Clipboard: two tiny shortcuts that reuse the same setup link (GET = from PC, POST = to PC). -->
+      <h3>Clipboard · copy on one, paste on the other</h3>
+      <p style="margin:0 0 6px"><b>Copy to PC</b> sends what you copied on the iPhone; press Ctrl+V on the PC.
+        <b>Paste from PC</b> brings what you copied on the PC; paste it on the iPhone.</p>
+      <div id="clipEasy" hidden>
+        <ol>
+          <li>Tap <b>Copy</b> next to your setup link.</li>
+          <li>Tap <b>Add Copy to PC</b>, paste the link when asked, and tap <b>Add Shortcut</b>.</li>
+          <li>Tap <b>Add Paste from PC</b> and do the same.</li>
+        </ol>
+        <a class="btn big" id="clipToAdd" style="margin-top:12px" href="#">Add Copy to PC</a>
+        <a class="btn big" id="clipFromAdd" style="margin-top:10px" href="#">Add Paste from PC</a>
+      </div>
+      <div id="clipManual">
+        <p style="margin:8px 0 2px"><b>Copy to PC</b></p>
+        <ol>
+          <li>New shortcut named <b>Copy to PC</b>. Add <b>Get Clipboard</b>.</li>
+          <li>Add <b>Get Contents of URL</b> and paste your setup link. Set <b>Method</b> to <b>POST</b> and <b>Request Body</b> to <b>Form</b>.</li>
+          <li>Add a field, choose <b>Text</b>, name it <b>text</b>, and set its value to <b>Clipboard</b>.</li>
+          <li>Optional: add <b>Show Notification</b> saying “Sent to PC”.</li>
+        </ol>
+        <p style="margin:8px 0 2px"><b>Paste from PC</b></p>
+        <ol>
+          <li>New shortcut named <b>Paste from PC</b>. Add <b>Get Contents of URL</b> and paste your setup link (leave Method on <b>GET</b>).</li>
+          <li>Add <b>Copy to Clipboard</b>.</li>
+          <li>Optional: add <b>Show Notification</b> saying “Copied from PC”.</li>
+        </ol>
+        <a class="btn big tint" style="margin-top:12px" href="shortcuts://create-shortcut">Open Shortcuts</a>
+      </div>
+
+      <h3>Clipboard · tap the back of your iPhone</h3>
+      <ol>
+        <li>Open <b>Settings › Accessibility › Touch › Back Tap</b>.</li>
+        <li><b>Double Tap</b> → choose <b>Copy to PC</b>.</li>
+        <li><b>Triple Tap</b> → choose <b>Paste from PC</b>.</li>
+      </ol>
+
+      <p class="tip">The PC needs PhoneBridge running (in the tray is fine). Photos already on the PC are skipped,
+        so nothing is copied twice. Each photo sync run sends your newest photo; to send more, raise the Limit in Find Photos.
+        Any paired phone can read the PC clipboard with Paste from PC.
+        Pressing “New code” on the PC disconnects every shortcut: copy the new setup link into them.</p>
+    </div>
+  </details>
+
+  <h2>Webcam</h2>
+  <div class="card">
+    <div class="row">
+      <div class="icon" id="camIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg></div>
+      <div class="grow"><div class="title">Use iPhone as webcam</div><div class="sub" id="camStatus">Checking…</div></div>
+    </div>
+    <!-- One-time setup: Safari only allows the camera on HTTPS pages, which needs this PC's certificate. -->
+    <div class="sync-body" id="camSetup" hidden>
+      <ol>
+        <li>Tap <b>Install certificate</b> below, then <b>Allow</b>.</li>
+        <li>Open <b>Settings</b>, tap <b>Profile Downloaded</b> near the top, then <b>Install</b> (twice).</li>
+        <li>Go to <b>Settings › General › About › Certificate Trust Settings</b> and turn on <b>PhoneBridge on __PC_NAME__</b>.</li>
+        <li>Come back here. This page notices by itself when it's done.</li>
+      </ol>
+      <a class="btn big tint" style="margin-top:12px" href="/camera-profile.mobileconfig">Install certificate</a>
+      <p class="tip">The certificate only lets your iPhone trust this PC's PhoneBridge. You can remove it any time in
+        Settings › General › VPN &amp; Device Management.</p>
+    </div>
+    <div class="sync-body" id="camReady" hidden>
+      <a class="btn big" id="camOpen" href="#">Open camera</a>
+      <p class="tip">Keep PhoneBridge open on the PC; the picture shows in its <b>Camera</b> tab.
+        Lean the iPhone sideways for a normal landscape webcam picture.</p>
+    </div>
+  </div>
+
+  <h2>Screen mirroring</h2>
+  <div class="card">
+    <div class="row">
+      <div class="icon gray" id="mIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="2"/><rect x="8" y="10" width="14" height="10" rx="2"/></svg></div>
+      <div class="grow"><div class="title" id="mTitle">Checking…</div><div class="sub" id="mSub"></div></div>
+      <button class="small tint" id="mBtn" hidden>Turn on</button>
+    </div>
+    <ol>
+      <li>Swipe down from the top-right corner to open Control Center.</li>
+      <li>Tap <b>Screen Mirroring</b>.</li>
+      <li>Choose <b id="mName">uxplay-windows</b>.</li>
+    </ol>
+  </div>
+
+  <h2>From PC</h2>
+  <div class="card" id="shared"></div>
+
+  <h2>Text &amp; clipboard</h2>
+  <div class="card">
+    <textarea id="txt" placeholder="Type or paste text to send to the PC…"></textarea>
+    <div class="compose"><button class="small" id="txtBtn">Send</button></div>
+  </div>
+  <p class="note">Text you send goes straight to the PC clipboard.</p>
+  <div class="card" id="texts" style="margin-top:12px"></div>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ICON_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+const ICON_PC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+const ICON_PHONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>';
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 1800);
+}
+// Everything shown on the page that came from the network is escaped, so a file named
+// "<img onerror=...>" is shown as text instead of running as code.
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function size(b) { const u = ["B", "KB", "MB", "GB"]; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return (i ? b.toFixed(1) : b) + " " + u[i]; }
+function ago(t) { const s = Date.now() / 1000 - t; if (s < 60) return "Just now"; if (s < 3600) return Math.floor(s / 60) + " min ago"; if (s < 86400) return Math.floor(s / 3600) + " h ago"; return Math.floor(s / 86400) + " d ago"; }
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+// iOS Safari has no clipboard API on plain http pages, but the old execCommand("copy")
+// still works when it runs inside a tap, so that's the main path here.
+function copy(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+  ta.remove();
+  toast(ok ? "Copied" : "Couldn't copy");
+}
+
+// ---- send files: XMLHttpRequest instead of fetch because only XHR reports upload progress
+function upload(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/upload");
+    x.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+    x.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded);
+    x.onload = () => x.status === 200 ? resolve() : reject();
+    x.onerror = reject;
+    x.send(file); // raw bytes, no multipart wrapping: simpler for the server to stream to disk
+  });
+}
+async function sendFiles(list) {
+  const files = [...list]; if (!files.length) return;
+  const total = files.reduce((n, f) => n + f.size, 0); let doneBytes = 0, ok = 0;
+  const bar = $("prog"); bar.style.display = "block"; $("sendBtn").disabled = true;
+  for (const [i, f] of files.entries()) {
+    $("progNote").textContent = `Sending ${i + 1} of ${files.length}: ${f.name}`;
+    try {
+      await upload(f, loaded => bar.firstChild.style.width = ((doneBytes + loaded) / total * 100) + "%");
+      ok++;
+    } catch (e) { toast("Failed: " + f.name); }
+    doneBytes += f.size;
+  }
+  bar.style.display = "none"; bar.firstChild.style.width = "0"; $("sendBtn").disabled = false;
+  $("progNote").textContent = "Pick from Photos or Files. They're saved on the PC in PhoneBridge › Received.";
+  if (ok) toast(ok === 1 ? "Sent to PC" : `Sent ${ok} files to PC`);
+}
+$("sendBtn").onclick = () => $("pick").click();
+$("pick").onchange = e => { sendFiles(e.target.files); e.target.value = ""; };
+
+// ---- text
+async function sendText() {
+  const v = $("txt").value; if (!v.trim()) return;
+  try { await post("/api/text", { text: v }); $("txt").value = ""; $("txt").blur(); toast("On the PC clipboard"); refresh(); }
+  catch (e) { toast("Couldn't send"); }
+}
+$("txtBtn").onclick = sendText;
+
+// ---- mirroring
+$("mBtn").onclick = async () => {
+  $("mBtn").disabled = true;
+  try { await post("/api/mirror", {}); toast("Turning on…"); setTimeout(refresh, 2000); }
+  catch (e) { toast("Couldn't turn it on"); $("mBtn").disabled = false; }
+};
+
+document.addEventListener("click", e => {
+  const c = e.target.closest("[data-copy]");
+  if (c) copy(window._texts.find(t => t.id === c.dataset.copy).text);
+});
+
+// ---- polling: every 2 s ask the PC for the latest state, redraw only if it changed
+let lastSig = "";
+async function refresh() {
+  let s;
+  try {
+    s = await (await fetch("/api/state")).json();
+    $("dot").classList.remove("off"); $("conn").textContent = "Connected";
+  } catch (e) {
+    $("dot").classList.add("off"); $("conn").textContent = "PC offline";
+    return;
+  }
+  const sig = JSON.stringify(s); if (sig === lastSig) return; lastSig = sig;
+  window._texts = s.texts;
+
+  $("syncStatus").textContent = s.sync.last
+    ? `Last photo synced ${ago(s.sync.last).toLowerCase()} · ${s.sync.count} in total`
+    : "Not set up";
+
+  const m = s.mirror;
+  $("mName").textContent = m.name;
+  $("mIcon").className = "icon " + (m.running ? "green" : "gray");
+  $("mTitle").textContent = !m.installed ? "Not set up on the PC" : m.running ? "Ready" : "Off";
+  $("mSub").textContent = !m.installed ? "Install the screen receiver on the PC first." : m.running ? "Your PC can show this screen." : "Turn it on, then use Control Center.";
+  $("mBtn").hidden = !m.installed || m.running; $("mBtn").disabled = false;
+
+  $("shared").innerHTML = s.shared.length ? s.shared.map(f => `
+    <div class="row"><div class="icon">${ICON_FILE}</div>
+      <div class="grow"><div class="title">${esc(f.name)}</div><div class="sub">${size(f.size)} · ${ago(f.time)}</div></div>
+      <a class="btn small tint" href="/files/${encodeURIComponent(f.name)}">Save</a></div>`).join("")
+    : `<div class="empty">Drop files into PhoneBridge on the PC and they'll show up here.</div>`;
+
+  $("texts").innerHTML = s.texts.length ? s.texts.map(t => `
+    <div class="row"><div class="icon ${t.from === "pc" ? "" : "gray"}">${t.from === "pc" ? ICON_PC : ICON_PHONE}</div>
+      <div class="grow"><div class="clip">${esc(t.text)}</div><div class="sub">${t.from === "pc" ? "From PC" : "From iPhone"} · ${ago(t.time)}</div></div>
+      <button class="small tint" data-copy="${t.id}">Copy</button></div>`).join("")
+    : `<div class="empty">No text yet.</div>`;
+}
+// ---- automatic sync: fill in this PC's address and copy buttons
+$("syncUrl").textContent = location.origin + "/api/sync?k=__TOKEN__";
+// The PC fills in the shared Shortcut's iCloud link once it's published. The check compares against
+// a split string so the PC's find-and-replace can't turn this check itself into the real link.
+const shortcutLink = "__SHORTCUT_LINK__";
+if (shortcutLink && shortcutLink !== "__SHORTCUT" + "_LINK__") {
+  $("syncEasy").hidden = false;
+  $("syncManual").hidden = true;
+  $("syncAdd").href = shortcutLink;
+}
+// Same for the two clipboard shortcuts (both must be published before switching to one-tap).
+const clipTo = "__CLIP_TO_LINK__", clipFrom = "__CLIP_FROM_LINK__";
+if (clipTo.startsWith("https://") && clipFrom.startsWith("https://")) {
+  $("clipEasy").hidden = false;
+  $("clipManual").hidden = true;
+  $("clipToAdd").href = clipTo;
+  $("clipFromAdd").href = clipFrom;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-copyval]");
+  if (b) copy($(b.dataset.copyval).textContent);
+});
+
+// ---- webcam: is the HTTPS certificate trusted yet?
+// The ping only succeeds once Safari trusts PhoneBridge's certificate; until then the
+// connection is refused, so a failed fetch means "setup still needed".
+const camBase = `https://${location.hostname}:__HTTPS_PORT__`;
+$("camOpen").href = `${camBase}/camera?k=__TOKEN__`;
+let camTimer = null;
+async function checkCamera() {
+  let ok = false;
+  try { ok = (await (await fetch(`${camBase}/camera/ping`, { cache: "no-store" })).text()) === "ok"; } catch (e) {}
+  $("camSetup").hidden = ok;
+  $("camReady").hidden = !ok;
+  $("camStatus").textContent = ok ? "Ready" : "One-time setup needed";
+  $("camIcon").className = "icon " + (ok ? "green" : "gray");
+  clearTimeout(camTimer);
+  if (!ok) camTimer = setTimeout(checkCamera, 3000); // keep checking while the user follows the steps
+}
+checkCamera();
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && checkCamera());
+
+// ---- install as an app
+// navigator.standalone is Safari's flag for "opened from the Home Screen".
+const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+if (location.pathname === "/install") {
+  if (standalone) history.replaceState(null, "", "/"); // first launch of the installed app: already paired, tidy the address
+  else $("installSteps").hidden = false;               // still in Safari: show how to add it
+} else if (!standalone && !localStorage.getItem("pb-install-hidden")) {
+  $("installCard").hidden = false;
+}
+$("installBtn").onclick = () => { location.href = "/install?k=__TOKEN__"; };
+$("installHide").onclick = () => { $("installCard").hidden = true; localStorage.setItem("pb-install-hidden", "1"); };
+
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

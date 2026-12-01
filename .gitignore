@@ -1,0 +1,14 @@
+# Build output
+bin/
+obj/
+Native/**/out/
+
+# Editor / tool state
+.vs/
+*.user
+.impeccable/
+
+# Never commit certificates or keys (PhoneBridge keeps its own in %APPDATA%\PhoneBridge)
+*.pfx
+*.pem
+*.key

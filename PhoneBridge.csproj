@@ -1,0 +1,48 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- Only for NotifyIcon (the tray icon): WPF has no tray support of its own. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>Assets\PhoneBridge.ico</ApplicationIcon>
+    <!-- WPF0001: the Fluent (Windows 11) theme API is marked experimental in .NET 9. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      UseWindowsForms adds these two namespaces to every file automatically. They have their own
+      Application, MessageBox, Brush, Button... which would clash with WPF's, so we opt out and
+      write System.Windows.Forms.* in full in the one file that needs it.
+    -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Brings in ASP.NET Core (Kestrel web server) from the shared runtime: no extra download. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The iPhone page is compiled into the .exe, so the app is a single folder with nothing loose to lose. -->
+    <EmbeddedResource Include="Web\phone.html" LogicalName="phone.html" />
+    <EmbeddedResource Include="Web\camera.html" LogicalName="camera.html" />
+    <EmbeddedResource Include="Web\icon-180.png" LogicalName="icon-180.png" />
+    <EmbeddedResource Include="Web\icon-512.png" LogicalName="icon-512.png" />
+    <!-- "Resource" (not Embedded): lets XAML refer to it as Assets/PhoneBridge.ico for the title bar. -->
+    <Resource Include="Assets\PhoneBridge.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The virtual webcam (native C++, built by Native\PhoneBridgeCam\build.cmd), shipped next to the .exe. -->
+    <None Include="Native\PhoneBridgeCam\out\PhoneBridgeCam.dll" Link="PhoneBridgeCam.dll"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>PhoneBridge Camera</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff;
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; overflow: hidden; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  video.mirror { transform: scaleX(-1); }
+
+  .top, .bottom { position: fixed; left: 0; right: 0; display: flex; align-items: center; gap: 10px;
+    padding: 12px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left)); }
+  .top { top: 0; padding-top: max(12px, env(safe-area-inset-top)); justify-content: space-between;
+    background: linear-gradient(rgba(0,0,0,.55), transparent); }
+  .bottom { bottom: 0; padding-bottom: max(18px, env(safe-area-inset-bottom)); justify-content: center; gap: 28px;
+    background: linear-gradient(transparent, rgba(0,0,0,.6)); }
+
+  .pill { display: inline-flex; align-items: center; gap: 7px; background: rgba(40,40,44,.75);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); padding: 7px 12px; border-radius: 99px;
+    font-size: 13px; font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #8e8e93; }
+  .dot.live { background: #ff453a; box-shadow: 0 0 0 3px rgba(255,69,58,.25); }
+  a.back { color: #fff; text-decoration: none; }
+
+  button { font: inherit; color: #fff; border: 0; cursor: pointer; }
+  .round { width: 54px; height: 54px; border-radius: 50%; background: rgba(40,40,44,.75);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); display: grid; place-items: center; }
+  .round svg { width: 24px; height: 24px; }
+  .shutter { width: 76px; height: 76px; border-radius: 50%; border: 4px solid #fff; background: transparent;
+    display: grid; place-items: center; }
+  .shutter i { display: block; width: 58px; height: 58px; border-radius: 50%; background: #ff453a; transition: .2s; }
+  .shutter.on i { width: 28px; height: 28px; border-radius: 7px; }
+  .round:active, .shutter:active { opacity: .6; }
+  select { font: inherit; font-weight: 600; font-size: 13px; color: #fff; background: rgba(40,40,44,.75);
+    border: 0; border-radius: 99px; padding: 7px 12px; -webkit-appearance: none; appearance: none; }
+
+  #msg { position: fixed; left: 24px; right: 24px; top: 50%; transform: translateY(-50%); text-align: center;
+    font-size: 17px; line-height: 1.5; color: rgba(255,255,255,.85); }
+  #msg b { display: block; font-size: 20px; margin-bottom: 6px; color: #fff; }
+</style>
+</head>
+<body>
+<video id="video" playsinline muted autoplay></video>
+<div id="msg"><b>PhoneBridge Camera</b>Tap the red button to start the webcam.</div>
+
+<div class="top">
+  <a class="pill back" href="/" aria-label="Back to PhoneBridge">‹ PhoneBridge</a>
+  <span class="pill"><span class="dot" id="dot"></span><span id="status">Off</span></span>
+  <select id="quality" aria-label="Quality">
+    <option value="720">720p</option>
+    <option value="1080">1080p</option>
+  </select>
+</div>
+
+<div class="bottom">
+  <button class="round" id="mirrorBtn" aria-label="Mirror preview">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M8 7l-5 5 5 5V7zM16 7l5 5-5 5V7z"/></svg>
+  </button>
+  <button class="shutter" id="go" aria-label="Start or stop"><i></i></button>
+  <button class="round" id="flip" aria-label="Switch camera">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2M14 9v2h2M10 17v-2H8"/></svg>
+  </button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $("video");
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d");
+
+let facing = localStorage.getItem("pb-cam-facing") || "environment"; // back camera by default
+let quality = localStorage.getItem("pb-cam-quality") || "720";
+let mirror = localStorage.getItem("pb-cam-mirror") === "1";
+let stream = null, ws = null, running = false, busy = false, wakeLock = null;
+let sent = 0, lastCount = performance.now();
+$("quality").value = quality;
+video.classList.toggle("mirror", mirror);
+
+function status(text, live) { $("status").textContent = text; $("dot").classList.toggle("live", !!live); }
+function message(html) { $("msg").innerHTML = html; $("msg").hidden = !html; }
+
+// ---- camera ---------------------------------------------------------------
+async function openCamera() {
+  stream?.getTracks().forEach(t => t.stop());
+  const h = quality === "1080" ? 1080 : 720, w = quality === "1080" ? 1920 : 1280;
+  // "ideal" values: the iPhone picks the closest it supports instead of failing.
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: facing, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: 30 } },
+  });
+  video.srcObject = stream;
+  await video.play();
+}
+
+// ---- connection to the PC ---------------------------------------------------
+function connect() {
+  return new Promise((resolve, reject) => {
+    ws = new WebSocket(`wss://${location.host}/camera/ws`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => { sendInfo(); resolve(); };
+    ws.onerror = () => reject(new Error("Couldn't reach the PC"));
+    ws.onclose = () => { if (running) { status("Reconnecting…"); setTimeout(() => running && connect().catch(() => {}), 1500); } };
+  });
+}
+
+function sendInfo() {
+  if (ws?.readyState === 1 && video.videoWidth)
+    ws.send(JSON.stringify({ w: video.videoWidth, h: video.videoHeight, facing }));
+}
+
+// ---- the frame loop ------------------------------------------------------------
+// For each new camera frame: draw it, compress to JPEG, send. A frame is only sent when the
+// previous one has fully left the phone (bufferedAmount is 0) and isn't still being encoded.
+// Otherwise it's skipped. Skipping instead of queuing keeps the delay low on slow Wi-Fi.
+function nextFrame(cb) {
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(cb);
+  else requestAnimationFrame(cb);
+}
+
+function loop() {
+  if (!running) return;
+  nextFrame(loop);
+  if (busy || !ws || ws.readyState !== 1 || ws.bufferedAmount > 0 || !video.videoWidth) return;
+  busy = true;
+  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    sendInfo(); // size changes when the phone turns or the camera switches
+  }
+  ctx.drawImage(video, 0, 0);
+  canvas.toBlob(async blob => {
+    try { if (blob && ws?.readyState === 1) { ws.send(await blob.arrayBuffer()); sent++; } }
+    finally { busy = false; }
+  }, "image/jpeg", quality === "1080" ? 0.72 : 0.78);
+
+  const now = performance.now();
+  if (now - lastCount > 1000) {
+    status(`Live · ${Math.round(sent * 1000 / (now - lastCount))} fps · ${video.videoWidth}×${video.videoHeight}`, true);
+    sent = 0; lastCount = now;
+  }
+}
+
+// ---- start / stop -----------------------------------------------------------------
+async function start() {
+  try {
+    status("Starting…");
+    message("");
+    await openCamera();
+    await connect();
+    running = true;
+    $("go").classList.add("on");
+    // Keep the screen on: if the iPhone locks, Safari pauses the camera.
+    try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) {}
+    loop();
+  } catch (e) {
+    stop();
+    message(e.name === "NotAllowedError"
+      ? "<b>Camera blocked</b>Allow camera access: tap <b>aA</b> in the address bar › Website Settings › Camera › Allow."
+      : `<b>Couldn't start</b>${e.message || e}`);
+  }
+}
+
+function stop() {
+  running = false;
+  $("go").classList.remove("on");
+  ws?.close(); ws = null;
+  stream?.getTracks().forEach(t => t.stop()); stream = null;
+  video.srcObject = null;
+  wakeLock?.release?.(); wakeLock = null;
+  status("Off");
+  message("<b>PhoneBridge Camera</b>Tap the red button to start the webcam.");
+}
+
+$("go").onclick = () => running ? stop() : start();
+
+$("flip").onclick = async () => {
+  facing = facing === "environment" ? "user" : "environment";
+  localStorage.setItem("pb-cam-facing", facing);
+  if (running) { await openCamera(); sendInfo(); }
+};
+
+$("quality").onchange = async e => {
+  quality = e.target.value;
+  localStorage.setItem("pb-cam-quality", quality);
+  if (running) { await openCamera(); sendInfo(); }
+};
+
+// Mirror only flips the preview on the phone (like a selfie camera), not what the PC receives.
+$("mirrorBtn").onclick = () => {
+  mirror = !mirror;
+  localStorage.setItem("pb-cam-mirror", mirror ? "1" : "0");
+  video.classList.toggle("mirror", mirror);
+};
+
+// iOS stops the camera when Safari goes to the background. Coming back, pick up where it left off.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && running) {
+    try {
+      await openCamera();
+      wakeLock = await navigator.wakeLock?.request("screen");
+    } catch (e) {}
+  }
+});
+</script>
+</body>
+</html>

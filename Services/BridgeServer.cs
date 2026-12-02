@@ -64,15 +64,16 @@ public sealed class BridgeServer : IAsyncDisposable
 		_certs = certs;
 	}
 
-	public string PhoneUrl => $"http://{PcHost()}:{Port}/?k={_state.Token}";
+	// The QR code uses the IP address: it works on every network, so the first connection always does.
+	public string PhoneUrl => $"http://{LanAddress()}:{Port}/?k={_state.Token}";
 
 	/// <summary>
-	/// The address phones are given: this PC's name on the home network, like "desktop-lfj7bk9.local".
-	/// The router can hand the PC a different number (IP address) after a restart, which would break
-	/// a saved Home Screen app or Shortcut; the name stays the same. iPhones look ".local" names up
-	/// with Bonjour (multicast DNS), which Windows and the Bonjour service installed with uxplay answer.
-	/// Falls back to the number if the PC's name can't be used in an address.
-	/// The number keeps working too: the server answers on every address.
+	/// This PC's name on the home network, like "desktop-lfj7bk9.local". The router can hand the PC a
+	/// different IP address after a restart, which would break a saved Home Screen app or Shortcut;
+	/// the name stays the same. iPhones look ".local" names up with Bonjour (multicast DNS), which
+	/// Windows and the Bonjour service installed with uxplay answer, but some networks block it. So the
+	/// phone page tests the name (GET /ping) and switches to it only if it works; otherwise everything
+	/// stays on the IP address. Falls back to the IP if the PC's name can't be used in an address.
 	/// </summary>
 	public static string PcHost()
 	{
@@ -107,7 +108,7 @@ public sealed class BridgeServer : IAsyncDisposable
 
 		// These check the token themselves (from the URL), or serve nothing secret.
 		// iOS fetches icons and the manifest without cookies, so they can't sit behind the cookie gate.
-		string[] open = { "/", "/install", "/manifest.webmanifest", "/icon-180.png", "/icon-512.png", "/camera", "/camera/ping", "/camera/latest" };
+		string[] open = { "/", "/install", "/manifest.webmanifest", "/icon-180.png", "/icon-512.png", "/camera", "/camera/ping", "/camera/latest", "/ping" };
 
 		// Request log: one line per request, to diagnose phones and Shortcuts that stall or fail.
 		// The path is logged without the query string, so the key in a setup link never lands in the file.
@@ -201,6 +202,14 @@ public sealed class BridgeServer : IAsyncDisposable
 		// The certificate, wrapped as an iOS profile. Opening this in Safari offers to install it.
 		app.MapGet("/camera-profile.mobileconfig", () =>
 			Results.Text(_certs.MobileConfig(), "application/x-apple-aspen-config; charset=utf-8"));
+
+		// The phone page calls this by the PC's name (see PcHost) to learn whether name lookups work
+		// on this network. Open and says nothing secret, so it needs no key.
+		app.MapGet("/ping", (HttpContext ctx) =>
+		{
+			ctx.Response.Headers.AccessControlAllowOrigin = "*"; // asked from the page open on the IP address (another origin)
+			return Results.Text("phonebridge");
+		});
 
 		// Answers only if the phone trusts our HTTPS certificate, since otherwise Safari refuses
 		// the connection. The http page polls this to know when the certificate setup is done.
@@ -447,7 +456,7 @@ public sealed class BridgeServer : IAsyncDisposable
 	System.Net.WebSockets.WebSocket? _cameraSocket;
 
 	/// <summary>The camera page's address on this PC, with the key so it pairs over HTTPS.</summary>
-	public string CameraUrl => $"https://{PcHost()}:{HttpsPort}/camera?k={_state.Token}";
+	public string CameraUrl => $"https://{LanAddress()}:{HttpsPort}/camera?k={_state.Token}";
 
 	public async ValueTask DisposeAsync()
 	{
@@ -502,7 +511,10 @@ public sealed class BridgeServer : IAsyncDisposable
 		ctx.Response.Cookies.Append(Cookie, _state.Token, new CookieOptions
 		{
 			HttpOnly = true,                      // page scripts can't read it
-			SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict,       // other sites can't make the phone send it
+			// Lax, not Strict: other sites still can't make the phone send it with uploads or other
+			// background requests, but it is sent when the phone simply opens the page. Strict broke the
+			// hop from the IP address to the PC's name (a different "site"), which arrived without it.
+			SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax,
 			MaxAge = TimeSpan.FromDays(365),
 		});
 

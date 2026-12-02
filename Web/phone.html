@@ -421,9 +421,28 @@ async function refresh() {
     : `<div class="empty">No text yet.</div>`;
 }
 // ---- automatic sync: fill in this PC's address and copy buttons
-// Uses the PC's name, not the address this page happens to be open on: the name survives the
-// router giving the PC a new address, so Shortcuts set up with it keep working.
-$("syncUrl").textContent = `http://__PC_HOST__:${location.port || 80}/api/sync?k=__TOKEN__`;
+// ---- stable address: the PC's name instead of its IP address, when this network allows it.
+// The QR code uses the IP (always works). The router may give the PC a new IP someday, which would
+// break a saved Home Screen app and Shortcuts; the name ("desktop-xyz.local") doesn't change. Some
+// networks block name lookups, so ask the PC by name first, and switch only if it answers.
+const pcHost = "__PC_HOST__", pcPort = location.port || 80;
+const setupLink = host => `http://${host}:${pcPort}/api/sync?k=__TOKEN__`;
+$("syncUrl").textContent = setupLink(location.hostname);
+if (location.hostname !== pcHost) {
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), 2500);
+  fetch(`http://${pcHost}:${pcPort}/ping`, { cache: "no-store", signal: ctl.signal })
+    .then(r => r.text())
+    .then(t => {
+      if (t !== "phonebridge") return;
+      $("syncUrl").textContent = setupLink(pcHost);
+      // In Safari, move over now, so "Add to Home Screen" saves the stable address. Not inside an
+      // already-installed Home Screen app: leaving its address would open a browser bar in it.
+      if (!(navigator.standalone || matchMedia("(display-mode: standalone)").matches))
+        location.replace(`http://${pcHost}:${pcPort}/?k=__TOKEN__`);
+    })
+    .catch(() => {}); // name lookups blocked here: stay on the IP address
+}
 // The PC fills in the shared Shortcut's iCloud link once it's published. The check compares against
 // a split string so the PC's find-and-replace can't turn this check itself into the real link.
 const shortcutLink = "__SHORTCUT_LINK__";

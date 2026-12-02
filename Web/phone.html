@@ -421,7 +421,9 @@ async function refresh() {
     : `<div class="empty">No text yet.</div>`;
 }
 // ---- automatic sync: fill in this PC's address and copy buttons
-$("syncUrl").textContent = location.origin + "/api/sync?k=__TOKEN__";
+// Uses the PC's name, not the address this page happens to be open on: the name survives the
+// router giving the PC a new address, so Shortcuts set up with it keep working.
+$("syncUrl").textContent = `http://__PC_HOST__:${location.port || 80}/api/sync?k=__TOKEN__`;
 // The PC fills in the shared Shortcut's iCloud link once it's published. The check compares against
 // a split string so the PC's find-and-replace can't turn this check itself into the real link.
 const shortcutLink = "__SHORTCUT_LINK__";

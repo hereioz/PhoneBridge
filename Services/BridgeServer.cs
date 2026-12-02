@@ -64,7 +64,23 @@ public sealed class BridgeServer : IAsyncDisposable
 		_certs = certs;
 	}
 
-	public string PhoneUrl => $"http://{LanAddress()}:{Port}/?k={_state.Token}";
+	public string PhoneUrl => $"http://{PcHost()}:{Port}/?k={_state.Token}";
+
+	/// <summary>
+	/// The address phones are given: this PC's name on the home network, like "desktop-lfj7bk9.local".
+	/// The router can hand the PC a different number (IP address) after a restart, which would break
+	/// a saved Home Screen app or Shortcut; the name stays the same. iPhones look ".local" names up
+	/// with Bonjour (multicast DNS), which Windows and the Bonjour service installed with uxplay answer.
+	/// Falls back to the number if the PC's name can't be used in an address.
+	/// The number keeps working too: the server answers on every address.
+	/// </summary>
+	public static string PcHost()
+	{
+		var name = Environment.MachineName.ToLowerInvariant();
+		return System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+			? name + ".local"
+			: LanAddress();
+	}
 
 	public async Task StartAsync()
 	{
@@ -431,7 +447,7 @@ public sealed class BridgeServer : IAsyncDisposable
 	System.Net.WebSockets.WebSocket? _cameraSocket;
 
 	/// <summary>The camera page's address on this PC, with the key so it pairs over HTTPS.</summary>
-	public string CameraUrl => $"https://{LanAddress()}:{HttpsPort}/camera?k={_state.Token}";
+	public string CameraUrl => $"https://{PcHost()}:{HttpsPort}/camera?k={_state.Token}";
 
 	public async ValueTask DisposeAsync()
 	{
@@ -498,6 +514,7 @@ public sealed class BridgeServer : IAsyncDisposable
 	string RenderPage(string template) => template
 		.Replace("__TOKEN__", _state.Token)
 		.Replace("__HTTPS_PORT__", HttpsPort.ToString())
+		.Replace("__PC_HOST__", PcHost())
 		.Replace("__PC_NAME__", System.Net.WebUtility.HtmlEncode(Environment.MachineName))
 		.Replace("__SHORTCUT_LINK__", SyncShortcutLink)
 		.Replace("__CLIP_TO_LINK__", CopyToPcShortcutLink)
